@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ASTRA 6.3 · Lip Reconstruction</title>
+<style>
+  :root{
+    --bg:#050b12; --panel:#07121c; --line:#1d3a4c; --cyan:#5fe3ff; --cyan2:#2bb6d6;
+    --dim:#5c7d8f; --text:#d8f3ff; --red:#ff3b4e; --pink:#ff5fa8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;background:#000;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center;
+       font-family:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;color:var(--text)}
+  #stage{position:relative;width:1920px;height:1080px;background:var(--bg);
+         transform-origin:center center;overflow:hidden;border-radius:18px}
+
+  /* ---------- LEFT: footage ---------- */
+  #left{position:absolute;left:0;top:0;width:1150px;height:1080px;overflow:hidden;background:#111}
+  #left::after{content:'';position:absolute;left:0;top:0;width:90px;height:90px;background:radial-gradient(circle at 0 0,rgba(0,0,0,.95) 0,rgba(0,0,0,.6) 35%,transparent 70%);pointer-events:none;z-index:1}
+  #vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:contrast(1.05) saturate(.95)}
+  #noclip{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+          gap:14px;color:var(--dim);font-size:22px;text-align:center;line-height:1.5}
+  #noclip b{color:var(--cyan)}
+  #tag{position:absolute;z-index:2;left:28px;top:24px;font-size:22px;line-height:1.3;text-shadow:0 1px 4px #000}
+  #tag .t1{color:#fff;font-weight:700}
+  #tag .t2{color:#cfe;opacity:.85;font-size:17px}
+  #rec{position:absolute;right:28px;top:26px;font-size:18px;color:#fff;text-shadow:0 1px 4px #000;display:flex;gap:10px;align-items:center}
+  #rec i{width:12px;height:12px;border-radius:50%;background:var(--red);display:inline-block;animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  .face{position:absolute;cursor:move}
+  .face .c{position:absolute;width:34px;height:34px;border-color:var(--cyan);border-style:solid;border-width:0;
+           filter:drop-shadow(0 0 4px rgba(95,227,255,.7))}
+  .face .tl{left:0;top:0;border-left-width:4px;border-top-width:4px}
+  .face .tr{right:0;top:0;border-right-width:4px;border-top-width:4px}
+  .face .bl{left:0;bottom:0;border-left-width:4px;border-bottom-width:4px}
+  .face .br{right:0;bottom:0;border-right-width:4px;border-bottom-width:4px}
+  .face .lbl{position:absolute;left:0;top:-34px;font-size:17px;padding:3px 8px;background:rgba(5,11,18,.75);
+             color:var(--cyan);border:1px solid var(--cyan2);white-space:nowrap;letter-spacing:1px}
+  .face .mouth{position:absolute;left:30%;width:40%;top:68%;height:16%;border:2px dotted rgba(255,255,255,.85);border-radius:50%}
+  .face.active .c{border-color:#fff}
+  .face.active .lbl{color:#04101a;background:var(--cyan)}
+  .face .rs{position:absolute;right:-9px;bottom:-9px;width:18px;height:18px;background:var(--cyan);cursor:nwse-resize;border-radius:3px}
+  body.rec .face .rs, body.rec #setup{display:none}
+
+  #subs{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:1000px;text-align:center;pointer-events:none}
+  #subs .sp{display:inline-block;font-size:20px;letter-spacing:2px;color:#04101a;background:var(--cyan);padding:3px 10px;margin-bottom:10px}
+  #subs .ln{font-family:Helvetica,Arial,sans-serif;font-weight:700;font-size:46px;line-height:1.2;color:#fff;
+            text-shadow:0 0 2px #000,0 3px 12px rgba(0,0,0,.9),0 0 1px #000}
+  #subs .note{font-family:Helvetica,Arial,sans-serif;font-style:italic;font-size:32px;color:#cfe}
+
+  /* ---------- RIGHT: HUD ---------- */
+  #right{position:absolute;left:1150px;top:0;width:770px;height:1080px;background:var(--panel);
+         border-left:2px solid var(--line);padding:30px 34px}
+  .hdr{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:20px}
+  .hdr h1{font-family:Helvetica,Arial,sans-serif;font-size:40px;font-weight:700;color:#fff}
+  .hdr span{color:var(--cyan);font-size:17px;letter-spacing:2px}
+  .sec{font-size:15px;letter-spacing:2px;color:var(--cyan2);display:flex;justify-content:space-between;margin:12px 0 8px}
+  .sec b{color:var(--pink);font-weight:400}
+  .row{display:flex;gap:16px}
+  .crop{flex:1;position:relative;height:230px;border:1px solid var(--line);background:#02070c;overflow:hidden}
+  .crop canvas{width:100%;height:100%;display:block}
+  .crop .who{position:absolute;left:8px;top:6px;font-size:14px;color:var(--dim);letter-spacing:2px}
+  .crop.on{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan) inset}
+  .crop.on .who{color:var(--cyan)}
+  #audio{width:100%;border:1px solid var(--line);background:#02070c;display:block}
+  .mesh{flex:1;min-width:0;height:340px;border:1px solid var(--line);background:#02070c;display:block}
+  .mesh.on{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan) inset}
+  #audio{height:90px}
+  .kw{display:flex;flex-wrap:wrap;gap:10px}
+  .kw div{font-size:17px;padding:7px 12px;border:1px solid var(--line);color:var(--dim);letter-spacing:1px;transition:all .15s}
+  .kw div.hit{border-color:var(--red);color:#fff;background:rgba(255,59,78,.22);box-shadow:0 0 14px rgba(255,59,78,.45)}
+  .kw div.flash{background:var(--red)}
+  .foot{position:absolute;left:34px;right:34px;bottom:26px;display:flex;justify-content:space-between;font-size:15px;color:var(--dim);letter-spacing:1px}
+  #conf b{color:var(--cyan);font-size:22px}
+
+  /* ---------- FINAL CARD ---------- */
+  #final{position:absolute;inset:0;background:rgba(3,7,12,.93);display:flex;flex-direction:column;align-items:center;
+         justify-content:center;opacity:0;pointer-events:none;transition:opacity .35s}
+  #final.show{opacity:1}
+  #final .k{font-size:28px;letter-spacing:8px;color:var(--cyan)}
+  #final .big{font-family:Helvetica,Arial,sans-serif;font-weight:800;font-size:120px;color:#fff;margin:10px 0 4px}
+  #final .sub{font-size:36px;color:#fff;letter-spacing:3px}
+  #final .sub b{color:var(--red)}
+  #final canvas{margin-top:40px}
+  #final .disc{position:absolute;bottom:26px;font-size:15px;color:var(--dim);letter-spacing:1px}
+
+  #setup{position:fixed;left:12px;bottom:12px;font:13px/1.5 ui-monospace,Menlo,monospace;color:#9bd;background:rgba(0,0,0,.75);
+         padding:10px 12px;border:1px solid #234;border-radius:6px;z-index:9;max-width:520px}
+  #setup b{color:#fff}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="left">
+    <video id="vid" muted playsinline preload="auto"></video>
+    <div id="noclip">Drop the clip here<br>(or put it next to this file as <b>clip.mp4</b>)</div>
+    <div id="tag"><div class="t1">Reconstructed dialogue</div><div class="t2">ASTRA 6.3</div></div>
+    <div id="rec"><i></i>ANALYZING</div>
+
+    <div class="face" id="faceA" data-name="SUBJECT A · OBAMA">
+      <div class="c tl"></div><div class="c tr"></div><div class="c bl"></div><div class="c br"></div>
+      <div class="lbl"></div><div class="mouth"></div><div class="rs"></div>
+    </div>
+    <div class="face" id="faceB" data-name="SUBJECT B · TRUMP">
+      <div class="c tl"></div><div class="c tr"></div><div class="c bl"></div><div class="c br"></div>
+      <div class="lbl"></div><div class="mouth"></div><div class="rs"></div>
+    </div>
+
+    <div id="subs"></div>
+  </div>
+
+  <div id="right">
+    <div class="hdr"><h1>Lip motion</h1><span>ASTRA 6.3</span></div>
+
+    <div class="sec"><span>01 / MOUTH TRACK</span><b id="spk">—</b></div>
+    <div class="row">
+      <div class="crop" id="cropA"><canvas width="340" height="230"></canvas><div class="who">A · OBAMA</div></div>
+      <div class="crop" id="cropB"><canvas width="340" height="230"></canvas><div class="who">B · TRUMP</div></div>
+    </div>
+
+    <div class="sec"><span>02 / LIP MESH · DUAL</span><span id="phon">—</span></div>
+    <div class="row"><canvas class="mesh" id="meshA" width="340" height="340"></canvas><canvas class="mesh" id="meshB" width="340" height="340"></canvas></div>
+
+    <div class="sec"><span>03 / ORIGINAL AUDIO</span><b>NOT AVAILABLE</b></div>
+    <canvas id="audio" width="700" height="90"></canvas>
+
+    <div class="sec"><span>04 / KEYWORD DETECT</span><span id="kwc">0 / 5</span></div>
+    <div class="kw" id="kw"></div>
+
+    <div class="foot"><span id="conf">CONFIDENCE <b>--%</b></span><span>Manual reconstruction</span><span>30 FPS</span></div>
+  </div>
+
+  <div id="final">
+    <div class="k">ASTRA 6.3 · DECODED</div>
+    <div class="big">8 DAYS LATER</div>
+    <div class="sub"><b>$TRUMP</b> LAUNCHED · JAN 17, 2025</div>
+    <canvas id="rocket" width="900" height="300"></canvas>
+  </div>
+</div>
+
+<div id="setup">
+  <b>SETUP</b> · drag a box onto each face, resize with the corner square<br>
+  <b>SPACE</b> start / restart · <b>H</b> hide setup (record mode) · <b>F</b> fullscreen<br>
+  Drop a video file anywhere to load it. Edit <b>CLIP_START</b> in the code to choose where the clip starts.
+</div>
+
+<input type="file" id="file" accept="video/*" style="display:none">
+
+<script>
+/* ================= CONFIG ================= */
+const CLIP_START = 0;     // seconds into the source clip where playback should begin
+const TOTAL      = 17.5;  // full video length in seconds
+const FINAL_AT   = 15.0;  // final card appears
+
+// who: "A" = Obama (left box by default), "B" = Trump
+const LINES = [
+  {t0:0.4,  t1:2.9,  who:"B", text:"Barack. You still in index funds?"},
+  {t0:3.1,  t1:4.8,  who:"A", text:"What else is there?"},
+  {t0:5.1,  t1:7.8,  who:"B", text:"Next Friday. Watch the chart."},
+  {t0:8.0,  t1:9.8,  who:"A", text:"What's next Friday?"},
+  {t0:10.0, t1:11.9, who:"B", text:"Can't say. Just… don't sell.", note:"(both laugh)"},
+  {t0:12.1, t1:13.8, who:"A", text:"Donald… is it a coin?"},
+  {t0:13.9, t1:14.9, who:"B", text:"It's a beautiful coin."},
+];
+const KEYWORDS = [
+  {w:"INDEX FUNDS", at:2.2},
+  {w:"NEXT FRIDAY", at:5.9},
+  {w:"CHART",       at:7.3},
+  {w:"DON'T SELL",  at:11.3},
+  {w:"COIN",        at:13.3},
+];
+const NAMES = {A:"OBAMA", B:"TRUMP"};
+const DEFAULT_BOXES = { faceA:{x:180,y:250,w:260,h:320}, faceB:{x:660,y:230,w:270,h:330} };
+/* ========================================== */
+
+const $ = s => document.querySelector(s);
+const stage = $("#stage"), vid = $("#vid");
+let t0 = null, running = false;
+
+/* ---------- scale stage to window ---------- */
+function fit(){ const s = Math.min(innerWidth/1920, innerHeight/1080); stage.style.transform = `scale(${s})`; }
+addEventListener("resize", fit); fit();
+
+/* ---------- video loading ---------- */
+function loadSrc(src){
+  vid.src = src;
+  vid.onloadeddata = () => { $("#noclip").style.display="none"; vid.currentTime = CLIP_START; };
+  vid.onerror = () => { $("#noclip").style.display="flex"; };
+}
+loadSrc("clip.mp4");
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadSrc(URL.createObjectURL(f)); });
+$("#noclip").addEventListener("click", () => $("#file").click());
+$("#file").addEventListener("change", e => { const f = e.target.files[0]; if (f) loadSrc(URL.createObjectURL(f)); });
+
+/* ---------- face boxes (drag / resize, remembered) ---------- */
+let boxes;
+try { boxes = JSON.parse(localStorage.getItem("astraBoxes")) || DEFAULT_BOXES; } catch(e){ boxes = DEFAULT_BOXES; }
+function saveBoxes(){ try { localStorage.setItem("astraBoxes", JSON.stringify(boxes)); } catch(e){} }
+function stageScale(){ return stage.getBoundingClientRect().width / 1920; }
+
+["faceA","faceB"].forEach(id => {
+  const el = document.getElementById(id);
+  el.querySelector(".lbl").textContent = el.dataset.name;
+  let mode = null, sx, sy, b0;
+  el.addEventListener("pointerdown", e => {
+    if (document.body.classList.contains("rec")) return;
+    mode = e.target.classList.contains("rs") ? "resize" : "move";
+    sx = e.clientX; sy = e.clientY; b0 = {...boxes[id]};
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", e => {
+    if (!mode) return;
+    const k = stageScale(), dx = (e.clientX-sx)/k, dy = (e.clientY-sy)/k;
+    if (mode === "move") { boxes[id].x = b0.x+dx; boxes[id].y = b0.y+dy; }
+    else { boxes[id].w = Math.max(80, b0.w+dx); boxes[id].h = Math.max(80, b0.h+dy); }
+  });
+  el.addEventListener("pointerup", () => { mode = null; saveBoxes(); });
+});
+
+/* ---------- keywords ---------- */
+const kwBox = $("#kw");
+KEYWORDS.forEach(k => { const d = document.createElement("div"); d.textContent = k.w; kwBox.appendChild(d); k.el = d; });
+
+/* ---------- helpers ---------- */
+function lineAt(t){ return LINES.find(l => t >= l.t0 && t <= l.t1) || null; }
+// pseudo-syllable mouth openness
+function openness(t, who){
+  const l = lineAt(t);
+  if (!l || l.who !== who) return 0.06 + 0.03*Math.sin(t*2.1 + (who==="A"?0:1.7));
+  const s = Math.abs(Math.sin(t*13.7)) * 0.55 + Math.abs(Math.sin(t*7.3+1.1)) * 0.35 + 0.1;
+  const edge = Math.min(1, (t-l.t0)/0.15, (l.t1-t)/0.15);
+  return Math.max(0.08, s*edge);
+}
+const PHON = ["/ɪ/","/æ/","/oʊ/","/b/","/m/","/f/","/ɛ/","/k/","/s/","/aɪ/","/n/","/t/"];
+
+/* ---------- mouth crops from the actual video ---------- */
+function videoRectToSrc(b){
+  const vw = vid.videoWidth, vh = vid.videoHeight; if (!vw) return null;
+  const W = 1150, H = 1080, sc = Math.max(W/vw, H/vh);
+  const offX = (W - vw*sc)/2, offY = (H - vh*sc)/2;
+  // mouth region = lower part of the face box
+  const mx = b.x + b.w*0.18, my = b.y + b.h*0.58, mw = b.w*0.64, mh = b.h*0.34;
+  return { sx:(mx-offX)/sc, sy:(my-offY)/sc, sw:mw/sc, sh:mh/sc };
+}
+function drawCrop(canvasEl, who, box, t){
+  const c = canvasEl.getContext("2d"), w = canvasEl.width, h = canvasEl.height;
+  c.fillStyle = "#02070c"; c.fillRect(0,0,w,h);
+  const r = videoRectToSrc(box);
+  if (r && vid.readyState >= 2){
+    c.filter = "contrast(1.15) saturate(0.85)";
+    try { c.drawImage(vid, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h); } catch(e){}
+    c.filter = "none";
+  } else {
+    for (let i=0;i<500;i++){ c.fillStyle=`rgba(95,227,255,${Math.random()*.15})`; c.fillRect(Math.random()*w,Math.random()*h,2,2); }
+  }
+  // dotted lip outline
+  const o = openness(t, who), cx = w/2, cy = h*0.52, lw = w*0.30, up = 18, lo = 16 + o*26;
+  c.fillStyle = "rgba(255,255,255,.95)";
+  for (let i=0;i<=28;i++){
+    const a = i/28, x = cx + (a-0.5)*2*lw, s = Math.sin(Math.PI*a);
+    c.beginPath(); c.arc(x, cy - up*s - o*8*s, 2.6, 0, 7); c.fill();
+    c.beginPath(); c.arc(x, cy + lo*s, 2.6, 0, 7); c.fill();
+  }
+  // scanline
+  const sl = (t*140) % h; c.fillStyle = "rgba(95,227,255,.18)"; c.fillRect(0, sl, w, 3);
+}
+
+/* ---------- lip mesh ---------- */
+function drawMesh(cv, t, who, active){
+  const c = cv.getContext("2d"), w = cv.width, h = cv.height;
+  c.clearRect(0,0,w,h);
+  c.strokeStyle = "rgba(43,182,214,.10)"; c.lineWidth = 1;
+  for (let x=0;x<w;x+=20){ c.beginPath(); c.moveTo(x,0); c.lineTo(x,h); c.stroke(); }
+  for (let y=0;y<h;y+=20){ c.beginPath(); c.moveTo(0,y); c.lineTo(w,y); c.stroke(); }
+  const o = openness(t, who), cx = w/2, cy = h/2, L = 135, V = 0.62, N = 18;
+  const pt = (a, ring) => {
+    const s = Math.sin(Math.PI*a), x = cx + (a-0.5)*2*L*(ring===1||ring===2?0.86:1);
+    const bow = 14*V*Math.exp(-Math.pow((a-0.5)/0.06,2));
+    const gap = o*42*V*s;
+    if (ring===0) return [x, cy - 62*V*Math.pow(s,0.7) + bow - gap*0.4];
+    if (ring===1) return [x, cy - gap*0.45 - 3*s];
+    if (ring===2) return [x, cy + gap*0.55 + 3*s];
+    return [x, cy + 66*V*Math.pow(s,0.8) + gap*0.6];
+  };
+  c.strokeStyle = active ? "rgba(95,227,255,.95)" : "rgba(95,227,255,.4)"; c.lineWidth = 1.2;
+  for (const [ra, rb] of [[0,1],[3,2]]){
+    for (let k=0;k<=4;k++){
+      const f = k/4; c.beginPath();
+      for (let i=0;i<=N;i++){
+        const a=i/N, p=pt(a,ra), q=pt(a,rb), x=p[0]+(q[0]-p[0])*f, y=p[1]+(q[1]-p[1])*f;
+        i ? c.lineTo(x,y) : c.moveTo(x,y);
+      }
+      c.stroke();
+    }
+    for (let i=0;i<=N;i++){ const a=i/N, p=pt(a,ra), q=pt(a,rb); c.beginPath(); c.moveTo(...p); c.lineTo(...q); c.stroke(); }
+  }
+  c.fillStyle = `rgba(255,59,78,${0.06+o*(active?0.3:0.12)})`; c.beginPath();
+  for (let i=0;i<=N;i++){ const p=pt(i/N,1); i?c.lineTo(...p):c.moveTo(...p); }
+  for (let i=N;i>=0;i--){ c.lineTo(...pt(i/N,2)); }
+  c.fill();
+  c.fillStyle = active ? "#fff" : "rgba(255,255,255,.45)";
+  for (let r=0;r<4;r++) for (let i=0;i<=N;i+=2){ const p=pt(i/N,r); c.fillRect(p[0]-1.5,p[1]-1.5,3,3); }
+  c.fillStyle = active ? "rgba(95,227,255,.9)" : "rgba(92,125,143,.9)"; c.font = "13px ui-monospace,Menlo,monospace";
+  c.fillText(`APERTURE ${(o*100).toFixed(0).padStart(2,"0")}%`, 10, 20);
+  c.fillText(`${who} · ${NAMES[who]}`, 10, h-10);
+  if (active){ c.fillStyle = "#ff5fa8"; c.fillText("● SPEAKING", w-100, 20); }
+}
+
+/* ---------- audio: flat line ---------- */
+function drawAudio(t){
+  const cv = $("#audio"), c = cv.getContext("2d"), w = cv.width, h = cv.height;
+  c.clearRect(0,0,w,h);
+  c.strokeStyle = "rgba(92,125,143,.8)"; c.lineWidth = 2; c.beginPath();
+  for (let x=0;x<w;x+=3){ const y = h/2 + (Math.random()-0.5)*2.2; x?c.lineTo(x,y):c.moveTo(x,y); }
+  c.stroke();
+  const px = ((t/TOTAL)*w) % w; c.fillStyle = "#fff"; c.fillRect(px, 8, 2, h-16);
+  c.fillStyle = "rgba(255,59,78,.9)"; c.font = "14px ui-monospace,Menlo,monospace"; c.fillText("NO SIGNAL · VISUAL ONLY", 12, 20);
+}
+
+/* ---------- final rocket ---------- */
+function drawRocket(p){
+  const cv = $("#rocket"), c = cv.getContext("2d"), w = cv.width, h = cv.height;
+  c.clearRect(0,0,w,h);
+  c.strokeStyle = "rgba(43,182,214,.15)";
+  for (let y=0;y<h;y+=50){ c.beginPath(); c.moveTo(0,y); c.lineTo(w,y); c.stroke(); }
+  const pts = []; let seed = 7;
+  const rnd = () => (seed = (seed*9301+49297)%233280)/233280;
+  for (let i=0;i<=120;i++){
+    const a = i/120;
+    const base = a < 0.35 ? 0.04 + rnd()*0.02 : 0.04 + Math.pow((a-0.35)/0.65, 2.2)*0.9;
+    pts.push([a*w, h - 10 - (base + (rnd()-0.5)*0.035)*(h-20)]);
+  }
+  const n = Math.max(2, Math.floor(pts.length * Math.min(1,p)));
+  c.strokeStyle = "#3dff8a"; c.lineWidth = 4; c.shadowColor = "#3dff8a"; c.shadowBlur = 16; c.beginPath();
+  for (let i=0;i<n;i++) i ? c.lineTo(...pts[i]) : c.moveTo(...pts[i]);
+  c.stroke(); c.shadowBlur = 0;
+  // launch marker
+  const lx = 0.35*w; c.strokeStyle = "rgba(255,255,255,.5)"; c.setLineDash([6,6]);
+  c.beginPath(); c.moveTo(lx,0); c.lineTo(lx,h); c.stroke(); c.setLineDash([]);
+  c.fillStyle = "#fff"; c.font = "16px ui-monospace,Menlo,monospace"; c.fillText("LAUNCH", lx+8, 22);
+}
+
+/* ---------- main loop ---------- */
+let conf = 82, lastKwHit = -1;
+const RENDER = new URLSearchParams(location.search).has("render");
+window.TRACK = null; // optional per-frame boxes: [{t, A:{x,y,w,h}, B:{x,y,w,h}}] in stage px
+function trackAt(t){
+  const T = window.TRACK; if (!T || !T.length) return null;
+  let i = Math.min(T.length-1, Math.max(0, Math.round(t*30)));
+  return T[i];
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  const t = running ? (now - t0)/1000 : 0;
+  draw(t, now);
+}
+function draw(t, now){
+  const tr = running ? trackAt(t) : null;
+  if (tr){ boxes.faceA = {...tr.A}; boxes.faceB = {...tr.B}; }
+
+  // boxes with light tracking jitter
+  for (const id of ["faceA","faceB"]){
+    const b = boxes[id], el = document.getElementById(id);
+    const j = running && !window.TRACK ? 2.2 : 0, jx = Math.sin(now/170 + (id==="faceA"?0:2))*j, jy = Math.cos(now/210 + (id==="faceA"?1:3))*j;
+    el.style.left = (b.x+jx)+"px"; el.style.top = (b.y+jy)+"px"; el.style.width = b.w+"px"; el.style.height = b.h+"px";
+  }
+
+  const l = running ? lineAt(t) : null;
+  const who = l ? l.who : "B";
+  document.getElementById("faceA").classList.toggle("active", !!l && l.who==="A");
+  document.getElementById("faceB").classList.toggle("active", !!l && l.who==="B");
+  $("#cropA").classList.toggle("on", !!l && l.who==="A");
+  $("#cropB").classList.toggle("on", !!l && l.who==="B");
+  $("#spk").textContent = l ? `SPEAKING · ${NAMES[l.who]}` : "—";
+  $("#phon").textContent = l ? `PHONEME ${PHON[Math.floor(t*9)%PHON.length]}` : "IDLE";
+
+  // subtitles
+  $("#subs").innerHTML = l
+    ? `<div class="sp">${NAMES[l.who]}</div><div class="ln">${l.text}</div>${l.note && t > l.t0+0.9 ? `<div class="note">${l.note}</div>` : ""}`
+    : "";
+
+  drawCrop($("#cropA canvas"), "A", boxes.faceA, t);
+  drawCrop($("#cropB canvas"), "B", boxes.faceB, t);
+  drawMesh($("#meshA"), t, "A", !!l && l.who==="A");
+  drawMesh($("#meshB"), t, "B", !!l && l.who==="B");
+  $("#meshA").classList.toggle("on", !!l && l.who==="A");
+  $("#meshB").classList.toggle("on", !!l && l.who==="B");
+  drawAudio(t);
+
+  // keywords
+  let hits = 0;
+  KEYWORDS.forEach((k,i) => {
+    const hit = running && t >= k.at; if (hit) hits++;
+    k.el.classList.toggle("hit", hit);
+    k.el.classList.toggle("flash", running && t >= k.at && t < k.at + 0.25);
+  });
+  $("#kwc").textContent = `${hits} / ${KEYWORDS.length}`;
+
+  // confidence random walk
+  if (running && Math.random() < 0.25){ conf += (Math.random()-0.5)*6; conf = Math.max(71, Math.min(94, conf)); }
+  $("#conf").innerHTML = `CONFIDENCE <b>${running ? conf.toFixed(0) : "--"}%</b>`;
+
+  // final card
+  const showFinal = running && t >= FINAL_AT;
+  $("#final").classList.toggle("show", showFinal);
+  if (showFinal) drawRocket((t - FINAL_AT) / 1.6);
+
+  if (!RENDER && running && t >= TOTAL){ running = false; vid.pause(); }
+}
+if (!RENDER) requestAnimationFrame(frame);
+
+// deterministic render hook: seek video, draw frame t
+window.renderAt = (t) => new Promise(res => {
+  running = true;
+  const target = CLIP_START_R + t;
+  const done = () => { draw(t, t*1000); requestAnimationFrame(() => res(true)); };
+  if (vid.readyState >= 1 && Math.abs(vid.currentTime - target) > 0.001){
+    vid.addEventListener("seeked", done, {once:true}); vid.currentTime = target;
+  } else done();
+});
+let CLIP_START_R = CLIP_START;
+window.setClipStart = v => { CLIP_START_R = v; };
+if (RENDER){ document.body.classList.add("rec"); stage.style.borderRadius = "0"; }
+
+function start(){
+  conf = 82;
+  try { vid.currentTime = CLIP_START; vid.play(); } catch(e){}
+  t0 = performance.now(); running = true;
+}
+addEventListener("keydown", e => {
+  if (e.code === "Space"){ e.preventDefault(); start(); }
+  if (e.key === "h" || e.key === "H") document.body.classList.toggle("rec");
+  if (e.key === "f" || e.key === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+});
+</script>
+</body>
+</html>
